@@ -1,0 +1,139 @@
+import numpy as np
+import matplotlib.pyplot as plt
+
+np.random.seed(42)
+inch_to_mm = 25.4
+
+# Example for three independent peaks
+# A = (r_G - r_0) * w
+
+peaks = [
+    {
+        "name": "Peak 1",
+        "n_G": 10,
+        "n_0": 4,
+        "t_G": 1e3,
+        "t_0": 1e3,
+        "k": 1e5,
+        "s": 1e7,
+        "i": 0.3,
+        "u_i": 0.03,
+    },
+    {
+        "name": "Peak 2",
+        "n_G": 21,
+        "n_0": 5,
+        "t_G": 1e3,
+        "t_0": 1e3,
+        "k": 1e5,
+        "s": 1e7,
+        "i": 0.6,
+        "u_i": 0.06,
+    },
+    {
+        "name": "Peak 3",
+        "n_G": 5,
+        "n_0": 3,
+        "t_G": 1e3,
+        "t_0": 1e3,
+        "k": 1e5,
+        "s": 1e7,
+        "i": 0.1,
+        "u_i": 0.01,
+    },
+]
+
+# Number of MC trials in ISO 11929 MC method
+N_mc = int(1e6)
+# Number of peaks measuring the same activity
+m_peaks = len(peaks)
+
+# Activity grid for later histograms and plotting
+a_steps = 500
+a_grid = np.linspace(-7.0, 11.0, a_steps)
+
+# ISO 11929-2 method begins here
+# Make array with what to save
+peak_activity_pdf_histos = []
+peak_activity_samples = np.empty([m_peaks, N_mc])
+
+# Iterate though the peaks
+for i, peak in enumerate(peaks):
+    # Input quantities for the peak
+    n_G = peak["n_G"]
+    n_0 = peak["n_0"]
+    t_G = peak["t_G"]
+    t_0 = peak["t_0"]
+    k = peak["k"]
+    s = peak["s"]
+    p = peak["i"]
+    u_p = peak["u_i"]
+
+    # Take samples from all of the input quantities
+    # The prior for count rates changes if zero counts are recorded
+    if n_0 != 0:
+        r_g_samples = np.random.gamma(n_0, scale=1/t_G, size=N_mc)
+        r_0_samples = np.random.gamma(n_0, scale=1/t_0, size=N_mc)
+    else:
+        r_g_samples = np.random.gamma(n_0+1, scale=1/t_G, size=N_mc)
+        r_0_samples = np.random.gamma(n_0+1, scale=1/t_0, size=N_mc)
+    e_samples = np.random.beta(k+1/2, s-k+1/2, size=N_mc)
+    r_G_samples = np.random.gamma(n_G, 1/t_G, size=N_mc)
+    r_0_samples = np.random.gamma(n_0, 1/t_0, size=N_mc)
+    p_samples = np.random.normal(p, u_p, size=N_mc)
+
+    # Plug sampled input quantities in the model equation to obtain samples of the activity
+    a_samples = 1/(p_samples*e_samples) * (r_G_samples - r_0_samples)
+
+    peak_activity_samples[i, :] = a_samples
+
+    # a_histo, ex_a = np.histogram(a_samples, bins=a_grid)
+    a_histo, ex_a = np.histogram(a_samples, bins=a_steps)
+    a_histo_norm = a_histo / (N_mc * (ex_a[1]-ex_a[0]))
+    # print(a_histo_norm.sum())
+    peak_activity_pdf_histos.append([ex_a, a_histo_norm])
+
+print(peak_activity_samples)
+x = peak_activity_samples
+
+# Weighted combination of the peaks
+# Covarience matrix
+U_x = np.cov(x)
+# Assuming independent peaks (!)
+U_x = np.diag(np.diag(U_x))
+
+A = np.ones(m_peaks)
+
+U_y = 1/(A.T @ np.linalg.inv(U_x) @ A)
+
+w = (U_y * A.T @ np.linalg.inv(U_x))
+
+y = w @ x
+
+print(U_x)
+print(U_y)
+print(w)
+print(y)
+
+combined_histo, ex_a_combined = np.histogram(y, bins=a_steps)
+combined_histo_norm = combined_histo / (N_mc * (ex_a_combined[1]-ex_a_combined[0]))
+
+fig, ax = plt.subplots(1, 1, figsize=(120/inch_to_mm, 80/inch_to_mm))
+for peak, ISO_pdf in zip(peaks, peak_activity_pdf_histos):
+    ex_a, a_histo_norm = ISO_pdf
+    ax.step(ex_a[:-1], a_histo_norm, where="post", label=f"{peak['name']} ISO")
+    # ax.plot(ex_a[:-1], a_histo_norm, label=f"{peak['name']} ISO")
+
+ax.step(ex_a_combined[:-1], combined_histo_norm, color="black", label="Combined")
+ax.set_xlim([-4, 9])
+ax.set_xlabel("Activity, a")
+ax.set_ylabel("PDF")
+ax.legend()
+plt.tight_layout(pad = 0.2)
+fig.subplots_adjust(hspace=0, wspace=0)
+
+
+
+plt.show()
+
+

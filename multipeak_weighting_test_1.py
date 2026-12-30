@@ -5,6 +5,7 @@ np.random.seed(42)
 inch_to_mm = 25.4
 
 # Example for three independent peaks
+# Calculates the individual and combined activity using the ISO 11929-2 method
 # A = (r_G - r_0) * w
 
 peaks = [
