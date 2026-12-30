@@ -1,5 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
+from scipy.optimize import brentq
 
 np.random.seed(42)
 inch_to_mm = 25.4
@@ -62,11 +63,31 @@ a_grid = np.linspace(-7.0, 11.0, a_steps)
 # Make array with what to save
 peak_activity_pdf_histos = []
 peak_activity_samples = np.empty([m_peaks, N_mc])
+peak_activity_a_star = []
+peak_activity_a_hash = []
+
+def model(r_g, r_0, e, p):
+    y = 1/(e * p) * (r_g - r_0)
+    return y
+
+def objective_function(n_G_value):
+    if n_0 != 0:
+        r_0_samples = np.random.gamma(n_0, scale=1/t_0, size=N_mc)
+    else:
+        r_0_samples = np.random.gamma(n_0+1, scale=1/t_0, size=N_mc)
+    e_samples = np.random.beta(k+1/2, s-k+1/2, size=N_mc)
+    p_samples = np.random.normal(p, u_p, size=N_mc)
+    r_G_samples = np.random.gamma(n_G_value, scale=1/t_G, size=N_mc)
+
+    y_hash_samples = model(r_G_samples, r_0_samples, e_samples, p_samples)
+    beta_candidate = np.mean(y_hash_samples < a_star)
+    loss = beta_candidate - beta
+    return loss
 
 # Iterate though the peaks
 for i, peak in enumerate(peaks):
     # Input quantities for the peak
-    n_G = peak["n_G"]
+    # n_G = peak["n_G"]
     n_0 = peak["n_0"]
     t_G = peak["t_G"]
     t_0 = peak["t_0"]
@@ -79,17 +100,23 @@ for i, peak in enumerate(peaks):
     # The prior for count rates changes if zero counts are recorded
     if n_0 != 0:
         r_0_samples = np.random.gamma(n_0, scale=1/t_0, size=N_mc)
+        r_G_samples = np.random.gamma(n_0, scale=1/t_G, size=N_mc)
     else:
         r_0_samples = np.random.gamma(n_0+1, scale=1/t_0, size=N_mc)
-    if n_G != 0:
-        r_G_samples = np.random.gamma(n_G, scale=1/t_G, size=N_mc)
-    else:
-        r_G_samples = np.random.gamma(n_G+1, scale=1/t_G, size=N_mc)
+        r_G_samples = np.random.gamma(n_0+1, scale=1/t_G, size=N_mc)
     e_samples = np.random.beta(k+1/2, s-k+1/2, size=N_mc)
     p_samples = np.random.normal(p, u_p, size=N_mc)
 
     # Plug sampled input quantities in the model equation to obtain samples of the activity
-    a_samples = 1/(p_samples*e_samples) * (r_G_samples - r_0_samples)
+    a_samples = model(r_G_samples, r_0_samples, e_samples, p_samples)
+    a_star = np.quantile(a_samples, 1 - alpha)
+    peak_activity_a_star.append(a_star)
+
+    n_G_hash = brentq(objective_function, 1*n_0, 10*n_0)
+    r_G_samples = np.random.gamma(n_G_hash, scale=1/t_G, size=N_mc)
+    a_hash_samples = model(r_G_samples, r_0_samples, e_samples, p_samples)
+    a_hash = np.mean(a_hash_samples)
+    peak_activity_a_hash.append(a_hash)
 
     peak_activity_samples[i, :] = a_samples
 
@@ -98,6 +125,8 @@ for i, peak in enumerate(peaks):
     a_histo_norm = a_histo / (N_mc * (ex_a[1]-ex_a[0]))
     # print(a_histo_norm.sum())
     peak_activity_pdf_histos.append([ex_a, a_histo_norm])
+
+
 
 print(peak_activity_samples)
 x = peak_activity_samples
@@ -123,6 +152,19 @@ print(y)
 
 combined_histo, ex_a_combined = np.histogram(y, bins=a_steps)
 combined_histo_norm = combined_histo / (N_mc * (ex_a_combined[1]-ex_a_combined[0]))
+
+a_comb_star = np.quantile(y, 1 - alpha)
+
+print(peak_activity_a_star)
+print(a_comb_star)
+
+# Need to fix this with multiple peaks!
+n_G_hash = brentq(objective_function, 1*n_0, 10*n_0)
+r_G_samples = np.random.gamma(n_G_hash, scale=1/t_G, size=N_mc)
+a_hash_samples = model(r_G_samples, r_0_samples, e_samples, p_samples)
+a_hash = np.mean(a_hash_samples)
+peak_activity_a_hash.append(a_hash)
+
 
 
 
