@@ -5,6 +5,8 @@ np.random.seed(42)
 inch_to_mm = 25.4
 
 # Example for three independent peaks
+# Calculates the individual and combined activity using the ISO 11929-2 method
+# Calculated characteristic limits for individual and combined peaks
 # A = (r_G - r_0) * w
 
 peaks = [
@@ -43,6 +45,10 @@ peaks = [
     },
 ]
 
+# Acceptible false positive and false negative rates
+alpha = 0.05
+beta = 0.05
+
 # Number of MC trials in ISO 11929 MC method
 N_mc = int(1e6)
 # Number of peaks measuring the same activity
@@ -72,14 +78,12 @@ for i, peak in enumerate(peaks):
     # Take samples from all of the input quantities
     # The prior for count rates changes if zero counts are recorded
     if n_0 != 0:
-        r_g_samples = np.random.gamma(n_0, scale=1/t_G, size=N_mc)
+        r_G_samples = np.random.gamma(n_G, scale=1/t_G, size=N_mc)
         r_0_samples = np.random.gamma(n_0, scale=1/t_0, size=N_mc)
     else:
-        r_g_samples = np.random.gamma(n_0+1, scale=1/t_G, size=N_mc)
+        r_G_samples = np.random.gamma(n_G+1, scale=1/t_G, size=N_mc)
         r_0_samples = np.random.gamma(n_0+1, scale=1/t_0, size=N_mc)
     e_samples = np.random.beta(k+1/2, s-k+1/2, size=N_mc)
-    r_G_samples = np.random.gamma(n_G, 1/t_G, size=N_mc)
-    r_0_samples = np.random.gamma(n_0, 1/t_0, size=N_mc)
     p_samples = np.random.normal(p, u_p, size=N_mc)
 
     # Plug sampled input quantities in the model equation to obtain samples of the activity
