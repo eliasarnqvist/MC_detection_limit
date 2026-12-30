@@ -78,11 +78,13 @@ for i, peak in enumerate(peaks):
     # Take samples from all of the input quantities
     # The prior for count rates changes if zero counts are recorded
     if n_0 != 0:
-        r_G_samples = np.random.gamma(n_G, scale=1/t_G, size=N_mc)
         r_0_samples = np.random.gamma(n_0, scale=1/t_0, size=N_mc)
     else:
-        r_G_samples = np.random.gamma(n_G+1, scale=1/t_G, size=N_mc)
         r_0_samples = np.random.gamma(n_0+1, scale=1/t_0, size=N_mc)
+    if n_G != 0:
+        r_G_samples = np.random.gamma(n_G, scale=1/t_G, size=N_mc)
+    else:
+        r_G_samples = np.random.gamma(n_G+1, scale=1/t_G, size=N_mc)
     e_samples = np.random.beta(k+1/2, s-k+1/2, size=N_mc)
     p_samples = np.random.normal(p, u_p, size=N_mc)
 
@@ -121,6 +123,17 @@ print(y)
 
 combined_histo, ex_a_combined = np.histogram(y, bins=a_steps)
 combined_histo_norm = combined_histo / (N_mc * (ex_a_combined[1]-ex_a_combined[0]))
+
+
+
+
+
+
+
+
+
+
+
 
 fig, ax = plt.subplots(1, 1, figsize=(120/inch_to_mm, 80/inch_to_mm))
 for peak, ISO_pdf in zip(peaks, peak_activity_pdf_histos):
