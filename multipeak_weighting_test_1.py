@@ -43,65 +43,89 @@ peaks = [
     },
 ]
 
-m = int(1e5)
+# Number of MC trials in ISO 11929 MC method
+N_mc = int(1e6)
+# Number of peaks measuring the same activity
+m_peaks = len(peaks)
 
-a_steps = 100
-
+# Activity grid for later histograms and plotting
+a_steps = 500
 a_grid = np.linspace(-7.0, 11.0, a_steps)
 
-# Compare to ISO 11929-2 method
-ISO_11929_2_pdfs = []
-ISO_11929_2_samples = []
-for peak in peaks:
+# ISO 11929-2 method begins here
+# Make array with what to save
+peak_activity_pdf_histos = []
+peak_activity_samples = np.empty([m_peaks, N_mc])
+
+# Iterate though the peaks
+for i, peak in enumerate(peaks):
+    # Input quantities for the peak
     n_G = peak["n_G"]
     n_0 = peak["n_0"]
     t_G = peak["t_G"]
     t_0 = peak["t_0"]
     k = peak["k"]
     s = peak["s"]
-    i = peak["i"]
-    u_i = peak["u_i"]
+    p = peak["i"]
+    u_p = peak["u_i"]
 
-    e_samples = np.random.beta(k+1/2, s-k+1/2, size=m)
-    r_G_samples = np.random.gamma(n_G, 1/t_G, size=m)
-    r_0_samples = np.random.gamma(n_0, 1/t_0, size=m)
-    i_samples = np.random.normal(i, u_i, size=m)
+    # Take samples from all of the input quantities
+    # The prior for count rates changes if zero counts are recorded
+    if n_0 != 0:
+        r_g_samples = np.random.gamma(n_0, scale=1/t_G, size=N_mc)
+        r_0_samples = np.random.gamma(n_0, scale=1/t_0, size=N_mc)
+    else:
+        r_g_samples = np.random.gamma(n_0+1, scale=1/t_G, size=N_mc)
+        r_0_samples = np.random.gamma(n_0+1, scale=1/t_0, size=N_mc)
+    e_samples = np.random.beta(k+1/2, s-k+1/2, size=N_mc)
+    r_G_samples = np.random.gamma(n_G, 1/t_G, size=N_mc)
+    r_0_samples = np.random.gamma(n_0, 1/t_0, size=N_mc)
+    p_samples = np.random.normal(p, u_p, size=N_mc)
 
-    a_samples = 1/(i_samples*e_samples) * (r_G_samples - r_0_samples)
+    # Plug sampled input quantities in the model equation to obtain samples of the activity
+    a_samples = 1/(p_samples*e_samples) * (r_G_samples - r_0_samples)
 
-    a_histo, ex_a = np.histogram(a_samples, bins=a_grid)
-    a_histo_norm = a_histo / m
-    print(a_histo_norm.sum())
-    # a_histo_norm = a_histo / np.max(a_histo)
+    peak_activity_samples[i, :] = a_samples
 
-    ISO_11929_2_pdfs.append([ex_a, a_histo_norm])
-    ISO_11929_2_samples.append(a_samples)
+    # a_histo, ex_a = np.histogram(a_samples, bins=a_grid)
+    a_histo, ex_a = np.histogram(a_samples, bins=a_steps)
+    a_histo_norm = a_histo / (N_mc * (ex_a[1]-ex_a[0]))
+    # print(a_histo_norm.sum())
+    peak_activity_pdf_histos.append([ex_a, a_histo_norm])
+
+print(peak_activity_samples)
+x = peak_activity_samples
 
 # Weighted combination of the peaks
-unc_is = [np.std(samples) for samples in ISO_11929_2_samples]
-print(unc_is)
-weights = [(1/unc_i**2)/sum(1/np.array(unc_is)**2) for unc_i in unc_is]
-print(weights)
+# Covarience matrix
+U_x = np.cov(x)
+# Assuming independent peaks (!)
+U_x = np.diag(np.diag(U_x))
 
-ISO_11929_2_samples = np.array(ISO_11929_2_samples)
-weights = np.array(weights)
+A = np.ones(m_peaks)
 
-combined = (weights[:,np.newaxis] * ISO_11929_2_samples).sum(axis=0)
-print(combined)
-print(np.mean(combined))
+U_y = 1/(A.T @ np.linalg.inv(U_x) @ A)
 
-combined_histo, ex_a = np.histogram(combined, bins=a_grid)
-combined_histo_norm = combined_histo / m
-print(combined_histo_norm.sum())
+w = (U_y * A.T @ np.linalg.inv(U_x))
 
+y = w @ x
+
+print(U_x)
+print(U_y)
+print(w)
+print(y)
+
+combined_histo, ex_a_combined = np.histogram(y, bins=a_steps)
+combined_histo_norm = combined_histo / (N_mc * (ex_a_combined[1]-ex_a_combined[0]))
 
 fig, ax = plt.subplots(1, 1, figsize=(120/inch_to_mm, 80/inch_to_mm))
-for peak, ISO_pdf in zip(peaks, ISO_11929_2_pdfs):
+for peak, ISO_pdf in zip(peaks, peak_activity_pdf_histos):
     ex_a, a_histo_norm = ISO_pdf
     ax.step(ex_a[:-1], a_histo_norm, where="post", label=f"{peak['name']} ISO")
     # ax.plot(ex_a[:-1], a_histo_norm, label=f"{peak['name']} ISO")
 
-ax.step(ex_a[:-1], combined_histo_norm, color="black", label="Combined")
+ax.step(ex_a_combined[:-1], combined_histo_norm, color="black", label="Combined")
+ax.set_xlim([-4, 9])
 ax.set_xlabel("Activity, a")
 ax.set_ylabel("PDF")
 ax.legend()
@@ -111,3 +135,5 @@ fig.subplots_adjust(hspace=0, wspace=0)
 
 
 plt.show()
+
+
