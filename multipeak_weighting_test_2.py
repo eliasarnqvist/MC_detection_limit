@@ -128,7 +128,7 @@ for i, peak in enumerate(peaks):
 
 
 
-print(peak_activity_samples)
+# print(peak_activity_samples)
 x = peak_activity_samples
 
 # Weighted combination of the peaks
@@ -145,8 +145,8 @@ w = (U_y * A.T @ np.linalg.inv(U_x))
 
 y = w @ x
 
-print(U_x)
-print(U_y)
+# print(U_x)
+# print(U_y)
 print(w)
 print(y)
 
@@ -157,23 +157,54 @@ a_comb_star = np.quantile(y, 1 - alpha)
 
 print(peak_activity_a_star)
 print(a_comb_star)
-
-# Need to fix this with multiple peaks!
-n_G_hash = brentq(objective_function, 1*n_0, 10*n_0)
-r_G_samples = np.random.gamma(n_G_hash, scale=1/t_G, size=N_mc)
-a_hash_samples = model(r_G_samples, r_0_samples, e_samples, p_samples)
-a_hash = np.mean(a_hash_samples)
-peak_activity_a_hash.append(a_hash)
+print(peak_activity_a_hash)
 
 
+# Expected background rates and detection factors
+r_0_means = np.array([(peak["n_0"] if peak["n_0"] > 0 else 1) / peak["t_0"] for peak in peaks])
+e_means = np.array([(peak["k"] + 0.5) / (peak["s"] + 1) for peak in peaks])
+p_means = np.array([(peak["i"]) for peak in peaks])
 
+def combined_objective(a_candidate):
+    x_guess = np.empty((m_peaks, N_mc))
+    for i, peak in enumerate(peaks):
+        r_G_guess = r_0_means[i] + a_candidate * e_means[i] * p_means[i]
+        n_G_hash_guess = r_G_guess * peak["t_G"]
 
+        n_0 = peak["n_0"]
+        t_0 = peak["t_0"]
+        k = peak["k"]
+        s = peak["s"]
+        p = peak["i"]
+        u_p = peak["u_i"]
 
+        if n_0 != 0:
+            r_0_samples = np.random.gamma(n_0, scale=1/t_0, size=N_mc)
+        else:
+            r_0_samples = np.random.gamma(n_0+1, scale=1/t_0, size=N_mc)
+        r_G_samples = np.random.gamma(n_G_hash_guess, scale=1/t_0, size=N_mc)
+        e_samples = np.random.beta(k+1/2, s-k+1/2, size=N_mc)
+        p_samples = np.random.normal(p, u_p, size=N_mc)
 
+        x_guess[i] = model(r_G_samples, r_0_samples, e_samples, p_samples)
 
+    # Recalculate GLS weights
+    U_x_guess = np.diag(np.var(x_guess, axis=1))
+    A = np.ones(m_peaks)
+    U_y_guess = 1 / (A.T @ np.linalg.inv(U_x_guess) @ A)
+    w_guess = (U_y_guess * A.T @ np.linalg.inv(U_x_guess))
+    # Combined ISO MC distribution
+    y_guess = w_guess @ x_guess
 
+    beta_candidate = np.mean(y_guess < a_comb_star)
+    loss = beta_candidate - beta
+    return loss
 
+# Solve for common activity
+a_comb_hash = brentq(combined_objective, 0.0, 20.0, xtol=1e-3)
 
+print(f"Combined decision threshold: {a_comb_star:.4f} Bq")
+print(f"Combined detection limit: {a_comb_hash:.4f} Bq")
 
 
 
